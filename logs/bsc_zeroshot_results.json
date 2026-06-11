@@ -1,0 +1,27 @@
+{
+  "n_contracts": 55,
+  "chain": "bsc",
+  "model_trained_on": "eth_only",
+  "t1_macro_f1": 0.288,
+  "t1_micro_f1": 0.4533,
+  "active_classes": [
+    "access_control",
+    "arithmetic",
+    "unchecked_return"
+  ],
+  "per_class": {
+    "access_control": {
+      "f1": 0.093,
+      "n_pos": 3
+    },
+    "arithmetic": {
+      "f1": 0.7711,
+      "n_pos": 51
+    },
+    "unchecked_return": {
+      "f1": 0.0,
+      "n_pos": 1
+    }
+  },
+  "note": "Zero-shot cross-chain: model trained exclusively on ETH, evaluated on BSC exploit victims"
+}

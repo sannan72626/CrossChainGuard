@@ -1,0 +1,49 @@
+{
+  "tag": "codebert",
+  "encoder": "models/codebert-base",
+  "trainable_params": 124651784,
+  "test_macro_f1": 0.5892371983282125,
+  "test_micro_f1": 0.7452359636782198,
+  "per_class": {
+    "reentrancy": {
+      "f1": 0.781390134529148,
+      "support": 1614,
+      "auc": 0.8371433734584293
+    },
+    "access_control": {
+      "f1": 0.8657158733098722,
+      "support": 2376,
+      "auc": 0.7704993379693815
+    },
+    "arithmetic": {
+      "f1": 0.71875,
+      "support": 1136,
+      "auc": 0.8694982394366199
+    },
+    "unchecked_return": {
+      "f1": 0.6865203761755486,
+      "support": 625,
+      "auc": 0.930117347321094
+    },
+    "denial_of_service": {
+      "f1": 0.47757255936675463,
+      "support": 388,
+      "auc": 0.8713765866568279
+    },
+    "bad_randomness": {
+      "f1": 0.25688073394495414,
+      "support": 53,
+      "auc": 0.8854127249334878
+    },
+    "front_running": {
+      "f1": 0.33146067415730335,
+      "support": 130,
+      "auc": 0.8990287367499759
+    },
+    "time_manipulation": {
+      "f1": 0.5956072351421189,
+      "support": 632,
+      "auc": 0.8650418097176388
+    }
+  }
+}

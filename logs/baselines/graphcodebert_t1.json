@@ -1,0 +1,49 @@
+{
+  "tag": "graphcodebert",
+  "encoder": "models/graphcodebert-base",
+  "trainable_params": 124651784,
+  "test_macro_f1": 0.5963170162332597,
+  "test_micro_f1": 0.7487895365654279,
+  "per_class": {
+    "reentrancy": {
+      "f1": 0.7698249227600412,
+      "support": 1614,
+      "auc": 0.833968770283826
+    },
+    "access_control": {
+      "f1": 0.8719684151156233,
+      "support": 2376,
+      "auc": 0.7643109104846577
+    },
+    "arithmetic": {
+      "f1": 0.7326300472899236,
+      "support": 1136,
+      "auc": 0.8643495297549896
+    },
+    "unchecked_return": {
+      "f1": 0.7020408163265306,
+      "support": 625,
+      "auc": 0.9333458224053951
+    },
+    "denial_of_service": {
+      "f1": 0.44589308996088656,
+      "support": 388,
+      "auc": 0.8389525581626354
+    },
+    "bad_randomness": {
+      "f1": 0.32989690721649484,
+      "support": 53,
+      "auc": 0.8694090456590966
+    },
+    "front_running": {
+      "f1": 0.3293172690763052,
+      "support": 130,
+      "auc": 0.8919174851696976
+    },
+    "time_manipulation": {
+      "f1": 0.5889646621202728,
+      "support": 632,
+      "auc": 0.8728509662478958
+    }
+  }
+}

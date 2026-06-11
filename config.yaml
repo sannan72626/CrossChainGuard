@@ -1,0 +1,101 @@
+model:
+  encoder_name: models/qwen2.5-coder-1.5b
+  encoder_hidden_dim: 1536
+  encoder_proj_dim: 256
+  lora_r: 32
+  lora_alpha: 64
+  lora_dropout: 0.1
+  lora_target_modules:
+  - q_proj
+  - k_proj
+  - v_proj
+  - o_proj
+  - gate_proj
+  - up_proj
+  - down_proj
+  quantization: 4bit
+  max_seq_len: 512
+  gradient_checkpointing: true
+  prioritize_source: true
+graph:
+  node_embed_dim: 64
+  rgcn_hidden_dim: 128
+  rgcn_num_layers: 2
+  max_nodes: 500
+  edge_types:
+  - ast_child
+  - control_flow
+  - data_flow
+fusion:
+  fused_dim: 384
+  tabular_input_dim: 16
+  tabular_proj_dim: 32
+heads:
+  head_hidden_dim: 128
+  dropout: 0.3
+  t1_num_classes: 8
+  t2_num_classes: 2
+  t3_num_classes: 9
+tasks:
+  t1_classes:
+  - clean
+  - patched
+  - reentrancy
+  - integer_overflow
+  - access_control
+  - front_running
+  - unchecked_call
+  - denial_of_service
+  - timestamp_dependence
+  - tx_origin
+  t3_classes:
+  - non_honeypot
+  - balance_disorder
+  - hidden_state_update
+  - inheritance_disorder
+  - skip_empty_string_literal
+  - straw_man_contract
+  - transfer_revert
+  - modified_transfer
+training:
+  lr: 0.00015
+  batch_size: 4
+  grad_accum_steps: 8
+  epochs: 20
+  optimizer: adamw_bnb_8bit
+  scheduler: cosine
+  warmup_ratio: 0.05
+  early_stop_patience: 5
+  val_metric: macro_f1
+  seed: 42
+  t3_weight: 1.5
+  fp16: true
+  save_steps: 500
+data:
+  train_ratio: 0.7
+  val_ratio: 0.15
+  test_ratio: 0.15
+  raw_dir: data/raw
+  processed_dir: data/processed
+rag:
+  knowledge_base_path: data/rag_kb
+  index_path: data/rag_index
+  dense_model: intfloat/e5-small-v2
+  top_k: 2
+  max_context_tokens: 128
+  bm25_weight: 0.5
+  dense_weight: 0.5
+fuzzing:
+  confidence_threshold: 0.9
+  forge_runs: 10000
+  forge_timeout: 30
+  medusa_timeout: 60
+  trident_timeout: 120
+registry:
+  rpc_url: https://purechainnode.com:8547
+  chain_id: 900520900520
+  registry_address: '0x99cDa2152BC7186ae416e956a3DEAe8D231a11d3'
+  ipfs_api: /ip4/127.0.0.1/tcp/5001
+paths:
+  checkpoints: checkpoints
+  logs: logs

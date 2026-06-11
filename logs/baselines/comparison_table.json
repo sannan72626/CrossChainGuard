@@ -1,0 +1,64 @@
+{
+  "task": "T1 multi-label vulnerability detection (held-out test, zero-overlap split)",
+  "protocol": "identical: same split, pos_weight, val-tuned per-class thresholds, BCE",
+  "methods": {
+    "CodeBERT_fullFT": {
+      "macro_f1": 0.5892371983282125,
+      "micro_f1": 0.7452359636782198,
+      "params_M": 125
+    },
+    "GraphCodeBERT_fullFT": {
+      "macro_f1": 0.5963170162332597,
+      "micro_f1": 0.7487895365654279,
+      "params_M": 125
+    },
+    "Ours": {
+      "macro_f1": 0.7517,
+      "micro_f1": 0.8225,
+      "params_M": 38
+    }
+  },
+  "per_class_f1": {
+    "reentrancy": {
+      "ours": 0.849,
+      "graphcodebert": 0.7698249227600412,
+      "codebert": 0.781390134529148
+    },
+    "access_control": {
+      "ours": 0.875,
+      "graphcodebert": 0.8719684151156233,
+      "codebert": 0.8657158733098722
+    },
+    "arithmetic": {
+      "ours": 0.75,
+      "graphcodebert": 0.7326300472899236,
+      "codebert": 0.71875
+    },
+    "unchecked_return": {
+      "ours": 0.893,
+      "graphcodebert": 0.7020408163265306,
+      "codebert": 0.6865203761755486
+    },
+    "denial_of_service": {
+      "ours": 0.538,
+      "graphcodebert": 0.44589308996088656,
+      "codebert": 0.47757255936675463
+    },
+    "bad_randomness": {
+      "ours": 0.528,
+      "graphcodebert": 0.32989690721649484,
+      "codebert": 0.25688073394495414
+    },
+    "front_running": {
+      "ours": 0.477,
+      "graphcodebert": 0.3293172690763052,
+      "codebert": 0.33146067415730335
+    },
+    "time_manipulation": {
+      "ours": 0.79,
+      "graphcodebert": 0.5889646621202728,
+      "codebert": 0.5956072351421189
+    }
+  },
+  "note": "Slither/HoneyBadger excluded as baselines (circular: authored the labels). HoneyBadger published precision 0.87 cited for T3."
+}

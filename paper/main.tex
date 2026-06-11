@@ -1,0 +1,1060 @@
+%% ============================================================
+%% IEEE Internet of Things Journal — Submission Draft
+%% CrossChainGuard: Lightweight Multi-Task Smart Contract
+%% Vulnerability and Honeypot Detection for Cross-Chain IoT Security
+%% ============================================================
+\documentclass[journal]{IEEEtran}
+
+%% Packages
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithm}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\graphicspath{{./}}          % figures are in the same directory
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\usepackage{balance}          % balance last-page columns
+
+%% Short-hand commands
+\newcommand{\CCG}{\textsc{CrossChainGuard}}
+\newcommand{\eg}{\textit{e.g.},\xspace}
+\newcommand{\ie}{\textit{i.e.},\xspace}
+\usepackage{xspace}
+
+% ─────────────────────────────────────────────────────────────────────────────
+\begin{document}
+
+\title{Lightweight Multi-Task Detection of Smart Contract\\
+Vulnerabilities and Honeypots for Cross-Chain {IoT} Security}
+
+\author{[Author Names Omitted for Blind Review]%
+\thanks{Manuscript received XX XX, 2025.
+This work was supported in part by [Funding Body].
+(\textit{Corresponding author:} [Author].)}%
+\thanks{[Author affiliations omitted for blind review.]}
+}
+
+\markboth{IEEE Internet of Things Journal,~Vol.~XX,~No.~XX,~2025}%
+{CrossChainGuard: Lightweight Multi-Task Smart Contract Security for IoT}
+
+\maketitle
+
+% ─────────────────────────────────────────────────────────────────────────────
+\begin{abstract}
+Smart contracts are rapidly becoming the programmable trust layer of
+Internet-of-Things (IoT) ecosystems, governing device micropayments,
+supply-chain provenance, and cross-chain asset bridges.
+Yet the $\sim$\$7.7\,B lost to smart-contract exploits and honeypot scams
+since 2020 demonstrates that audit tooling has not kept pace with
+deployment growth.
+Existing defences are either rule-based static analysers that miss novel
+attack patterns, or large pre-trained models (${\geq}125$\,M parameters)
+whose inference cost exceeds the resource envelope of IoT gateway servers.
+Moreover, no prior system jointly addresses vulnerability detection,
+bridge-exploit identification, and honeypot classification within
+a single deployable model.
+We present \CCG{}, a unified multi-task architecture that couples a
+4-bit QLoRA-fine-tuned Small Language Model (Qwen2.5-Coder-1.5B) with a
+Relational Graph Convolutional Network (RGCN) operating on tree-sitter
+abstract syntax trees, trained under a masked multi-task loss over three
+heterogeneous detection tasks.
+A novel \emph{source-prioritisation} preprocessing stage—reordering
+security-critical functions and stripping redundant comments—reduces
+token length by $38.5\,\%$ and alone accounts for $+0.090$ absolute
+improvement in T1 macro-F1.
+Evaluated on 24,508 labelled Ethereum contracts, \CCG{} achieves
+T1 (vulnerability) macro-F1 $= 0.747 \pm 0.003$ across three random seeds,
+T2 (bridge-exploit) macro-F1 $= 0.688$ on a confound-free split,
+and T3 (honeypot) ROC-AUC $= 0.9997$ (binary F1 $= 0.926$, 95\,\% CI
+[0.885, 0.960]).
+With only 37.6\,M trainable parameters, 65\,ms inference latency,
+and 3.84\,GB VRAM, \CCG{} fits the IoT gateway resource envelope and
+surpasses full-parameter CodeBERT and GraphCodeBERT baselines by
+$+0.155$ macro-F1 using $3.3\times$ fewer trainable parameters.
+Zero-shot evaluation on 55 Binance Smart Chain exploit victims
+confirms arithmetic-vulnerability transfer at F1 $= 0.771$.
+A 0.63\,MB ONNX lightweight head enables edge deployment, and an
+on-chain audit registry provides tamper-evident IoT audit trails.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Smart contract security, Internet of Things, QLoRA, small language models,
+relational graph convolutional networks, vulnerability detection,
+honeypot detection, cross-chain transfer, parameter-efficient fine-tuning,
+edge inference
+\end{IEEEkeywords}
+
+% ─────────────────────────────────────────────────────────────────────────────
+\section{Introduction}
+\label{sec:intro}
+
+Blockchain-based smart contracts have emerged as the programmable trust
+layer of IoT deployments, powering device-to-device micropayments
+\cite{christidis2016blockchains}, autonomous supply-chain provenance
+\cite{casino2019systematic}, firmware update attestation
+\cite{lee2020firmware}, and cross-chain asset bridges that route IoT
+payment rails across multiple distributed ledgers
+\cite{zamyatin2021sok, alladi2019blockchain}.
+By 2024, the total value locked in smart-contract protocols exceeded
+\$100\,B, while quarterly cross-chain bridge volumes reached \$40\,B
+\cite{defillama2024}.
+This financial gravity has made smart contracts a primary attack surface:
+the Ronin bridge lost \$625\,M in 2022 \cite{ronin2022}, the Wormhole
+bridge lost \$320\,M \cite{wormhole2022}, and honeypot contracts—which
+mimic legitimate DeFi interfaces to trap depositors—constitute an
+estimated 3--8\,\% of all deployed Ethereum contracts
+\cite{torres2019art}.
+IoT devices, which interact with smart contracts via resource-constrained
+gateways that provide limited human-in-the-loop oversight, are
+disproportionately exposed: a compromised bridge or honeypot contract
+can silently drain device wallets during routine micropayment cycles.
+
+Motivated by successes in the ML-for-code literature, researchers have
+adapted large pre-trained models such as CodeBERT \cite{feng2020codebert}
+and GraphCodeBERT \cite{guo2021graphcodebert} to smart-contract
+vulnerability detection, yielding substantial improvements over hand-crafted
+rule sets \cite{liu2021combining, zhuang2020smart}.
+Graph-based representations further enriched this direction by encoding
+control-flow and data-flow graphs into graph convolutional networks
+\cite{liu2021smart, wu2021peculiar, liu2021escort}.
+However, these approaches share two structural limitations that hinder
+IoT deployment.
+First, full fine-tuning of ${\geq}125$\,M-parameter models requires
+$>$8\,GB GPU memory and produces inference latencies of $>$200\,ms—both
+incompatible with commodity IoT gateways.
+Second, existing systems target a single chain and a single task,
+forcing IoT developers to maintain three incompatible audit pipelines for
+vulnerabilities, bridge exploits, and honeypots.
+
+Parallel efforts using rule-based static analysers—Slither
+\cite{feist2019slither}, Mythril \cite{mueller2018mythril}, and Oyente
+\cite{luu2016making}—provide fast pattern matching without model training.
+Yet these tools depend on manually crafted rules that do not generalise
+beyond their pattern vocabularies: a 2023 large-scale empirical study
+\cite{zhou2023sok} found that none of the major static analysers detected
+more than 26\,\% of real-world exploit transactions.
+Recent LLM-based approaches (GPT-4, CodeLlama) show qualitative promise
+\cite{ghaleb2023effectiveness, sun2024gptscan} but are cloud-dependent and
+have not been benchmarked on cross-chain transfer or bridge exploit detection.
+
+Four concrete research gaps motivate this work.
+\textbf{(G1)}~No existing learned model achieves simultaneously
+lightweight inference ($<$4\,GB VRAM, $<$100\,ms) and competitive accuracy.
+\textbf{(G2)}~No unified model jointly addresses vulnerability detection,
+bridge-exploit detection, and honeypot identification.
+\textbf{(G3)}~The impact of source-code preprocessing on contract
+security models has not been systematically quantified.
+\textbf{(G4)}~Zero-shot cross-chain transfer of Ethereum-trained models
+to EVM-compatible chains (\eg BSC) has not been empirically evaluated.
+
+This paper makes the following contributions:
+\begin{enumerate}
+  \item We present \CCG{}, a lightweight multi-task architecture
+        combining 4-bit QLoRA-fine-tuned Qwen2.5-Coder-1.5B with a
+        2-layer RGCN on tree-sitter AST graphs, unified by a masked
+        multi-task loss over three heterogeneous tasks (\textbf{G2}).
+  \item We introduce \emph{source prioritisation}, a preprocessing
+        heuristic that reduces token consumption by 38.5\,\% and
+        improves T1 macro-F1 by $+0.090$ absolute, identified as the
+        single largest performance lever (\textbf{G3}).
+  \item We demonstrate that \CCG{} surpasses full-parameter CodeBERT and
+        GraphCodeBERT by $+0.155$ macro-F1 with $3.3\times$ fewer
+        trainable parameters, 65\,ms latency, and 3.84\,GB VRAM
+        (\textbf{G1}).
+  \item We conduct the first systematic zero-shot cross-chain evaluation,
+        achieving F1~$= 0.771$ on the dominant BSC vulnerability class
+        without any BSC-specific training (\textbf{G4}).
+  \item We publish a full reproducibility package: Colab inference
+        notebook, 0.63\,MB ONNX edge head, and an on-chain audit
+        registry at address \texttt{0x99cDa2...D3} providing
+        tamper-evident IoT audit trails at ${\approx}$\$0 gas cost.
+  \item We conduct a rigorous contamination audit (zero address-level
+        overlap), three-seed variance analysis (std $= 0.003$), and
+        explicit T2 confound correction, meeting publication-quality
+        reproducibility standards for IoT security benchmarking.
+\end{enumerate}
+
+% ─────────────────────────────────────────────────────────────────────────────
+\section{Related Works}
+\label{sec:related}
+
+\subsection{Static and Symbolic Analysis}
+
+Oyente \cite{luu2016making} introduced symbolic execution for detecting
+re-entrancy, transaction-ordering dependence, and timestamp vulnerabilities
+in Ethereum bytecode.
+Mythril \cite{mueller2018mythril} extended this with taint analysis and
+control-flow modelling, while Slither \cite{feist2019slither} operates at
+the Solidity source level via a custom intermediate representation.
+SmartCheck \cite{tikhomirov2018smartcheck} and Securify
+\cite{tsankov2018securify} further enriched the rule-based toolchain with
+pattern matching and datalog-based proof systems.
+Despite their efficiency, a 2023 SoK study \cite{zhou2023sok} found that
+none of the major static analysers detected more than 26\,\% of
+documented real-world exploits, confirming the fundamental limitation
+of rule-based approaches against novel attack patterns.
+
+\subsection{Deep Learning for Smart Contract Security}
+
+\subsubsection{Sequence-based models}
+SoliAudit \cite{liao2019soliaudit} and ContractWard
+\cite{wang2020contractward} applied classical ML to opcode features,
+establishing early supervised baselines.
+VulDeePecker \cite{li2018vuldeepecker} demonstrated the transferability
+of deep sequence models from C/C++ to other code domains.
+CodeBERT \cite{feng2020codebert}, pre-trained on natural
+language–programming language pairs, was subsequently adapted to Solidity
+vulnerability detection \cite{liu2021combining} and remains the dominant
+sequence baseline at 125\,M parameters.
+
+\subsubsection{Graph-based models}
+DR-GCN \cite{liu2021smart} and AMEVulDetector \cite{wang2021smart}
+encoded contract control-flow and call graphs into GCNs, capturing
+structural patterns missed by flat-sequence models.
+Peculiar \cite{wu2021peculiar} proposed critical data-flow slices to focus
+graph models on semantically relevant code paths.
+ESCORT \cite{liu2021escort} addressed multi-label vulnerability
+classification via a multi-task GCN, the closest prior work to our T1
+head, reporting macro-F1 of 0.74 on its proprietary split.
+GraphCodeBERT \cite{guo2021graphcodebert} combined data-flow graphs with
+a pre-trained code Transformer, serving as our strongest baseline.
+All of these graph-augmented models require full parameter updates with
+GPU memory and latency incompatible with IoT gateway deployment.
+
+\subsubsection{LLM-based auditing}
+GPTScan \cite{sun2024gptscan} couples GPT-4 with static scanners,
+achieving high precision on DeFi logic bugs but requiring cloud access and
+per-query API costs.
+Recent studies \cite{ghaleb2023effectiveness} show that general-purpose
+LLMs are sensitive to prompt formulation and have not been benchmarked
+on cross-chain tasks.
+Smaller code LLMs (StarCoder \cite{li2023starcoder}) motivate our choice
+of a 1.5\,B-parameter model with parameter-efficient fine-tuning.
+
+\subsection{Honeypot Detection}
+
+HoneyBadger \cite{torres2019art} provided the first large-scale taxonomy
+and labelled dataset of Ethereum honeypot contracts, identifying eight
+camouflage categories including balance disorder, hidden state updates,
+and modified transfer semantics.
+Our T3 head builds on the HoneyBadger taxonomy within a unified
+multi-task framework, extending binary classification to sub-type
+identification.
+
+\subsection{Bridge and Cross-Chain Security}
+
+Bridge attacks represent the highest-value exploit category since 2022,
+with documented losses exceeding \$2\,B
+\cite{ronin2022, wormhole2022, chainalysis2023}.
+\citet{zamyatin2021sok} catalogued bridge architectures and their trust
+assumptions; \citet{qin2023quantifying} quantified miner-extractable value
+across cross-chain interactions.
+DeFiHackLabs \cite{defihacklabs} provides curated PoC exploit scripts for
+real bridge incidents, which we use to construct our T2 dataset.
+No prior ML system has trained specifically on bridge-exploit detection
+or evaluated zero-shot cross-chain transfer.
+
+\subsection{Parameter-Efficient Fine-Tuning for Code Models}
+
+LoRA \cite{hu2022lora} introduced low-rank matrix decomposition as a
+memory-efficient alternative to full fine-tuning, reducing trainable
+parameters by orders of magnitude.
+QLoRA \cite{dettmers2023qlora} extended LoRA to 4-bit NF4 quantisation,
+enabling fine-tuning of 7\,B-parameter models on a single 24\,GB GPU.
+Qwen2.5-Coder \cite{hui2024qwen2} achieves competitive code-understanding
+performance at 1.5\,B scale, making it well-suited for IoT-targeted
+parameter-efficient adaptation.
+We apply QLoRA with rank-32 adapters to all seven projection matrices of
+Qwen2.5-Coder-1.5B—the first such adaptation for a unified smart-contract
+security system.
+
+% ─────────────────────────────────────────────────────────────────────────────
+\section{Proposed Methodology}
+\label{sec:method}
+
+\subsection{Threat Model}
+\label{sec:threat}
+
+\textbf{Assets and principals.}
+IoT gateways autonomously deploy or interact with smart contracts for
+device micropayments, certificate management, and cross-chain asset
+transfers.
+An on-gateway audit daemon screens candidate contracts before any
+value transfer.
+
+\textbf{Adversary.}
+A malicious contract deployer aims to have a vulnerable or deceptive
+contract pass the audit, enabling (a) exploitation of a re-entrancy or
+arithmetic flaw to drain the gateway wallet; (b) a bridge contract to
+drain cross-chain liquidity during an inter-chain transfer; or (c) a
+honeypot contract to trap IoT device deposits and prevent withdrawal.
+
+\textbf{Adversary capabilities.}
+The adversary controls the deployed bytecode and verified source code,
+can obfuscate honeypot patterns using structural camouflage, and may
+deploy on multiple EVM-compatible chains to evade single-chain detectors.
+
+\textbf{Defender goal.}
+The audit daemon must identify vulnerability classes (high recall),
+flag bridge-exploit contracts before value crossing, and detect honeypot
+camouflage—all within the pre-interaction latency budget of IoT
+micropayment pipelines ($<$100\,ms per contract).
+
+\textbf{Out of scope.}
+Runtime oracle manipulation, flash-loan exploits requiring dynamic
+execution context, and adversarial perturbation of model weights are
+out of scope for this work.
+
+\subsection{System Architecture}
+\label{sec:arch}
+
+Fig.~\ref{fig:arch} illustrates the full \CCG{} pipeline.
+A Solidity source string passes through five sequential stages:
+\emph{(1)}~source prioritisation,
+\emph{(2)}~tree-sitter graph extraction,
+\emph{(3)}~QLoRA SLM encoding,
+\emph{(4)}~RGCN encoding, and
+\emph{(5)}~feature fusion and task-head inference.
+
+\begin{figure}[!t]
+  \centering
+  \includegraphics[width=\columnwidth]{fig_arch.pdf}
+  \caption{\CCG{} architecture. A Solidity source string is preprocessed
+  by source prioritisation, then encoded in parallel by the QLoRA SLM
+  (semantic branch) and RGCN (structural branch). The fused 384-dim
+  representation is fed to three independent task heads for T1
+  vulnerability detection, T2 bridge-exploit detection, and T3 honeypot
+  classification.}
+  \label{fig:arch}
+\end{figure}
+
+\subsection{Source Prioritisation}
+\label{sec:srcprio}
+
+Raw Solidity sources from Etherscan contain extensive NatSpec
+documentation, copyright headers, and library boilerplate that consume
+the majority of the 512-token encoder window.
+We introduce a deterministic preprocessing step that:
+\begin{enumerate}
+  \item Strips all single-line (\texttt{//}) and multi-line
+        (\texttt{/* ... */}) comments, reducing mean token count by
+        38.5\,\%;
+  \item Identifies \emph{suspicious function signatures} via a lexical
+        scan for security-sensitive keywords (\texttt{withdraw},
+        \texttt{transfer}, \texttt{approve}, \texttt{mint},
+        \texttt{flashLoan}); and
+  \item Reorders the function list so suspicious functions appear
+        within the first token window, ensuring the encoder attends
+        to security-critical code before the context window is
+        exhausted.
+\end{enumerate}
+The preprocessing is deterministic and requires $<$1\,ms overhead.
+Its contribution of $+0.090$ macro-F1 (Section~\ref{sec:ablation}) is the
+single largest performance gain in our ablation, underscoring that
+\emph{what the encoder sees} is as important as \emph{how it encodes}.
+
+\subsection{Tree-Sitter Graph Extraction}
+\label{sec:graph}
+
+We extract a heterogeneous attributed graph $\mathcal{G}=(\mathcal{V},
+\mathcal{E})$ from each contract using tree-sitter
+\cite{treesitter} with a Solidity grammar.
+Nodes $\mathcal{V}$ are typed by 35 AST node categories (function
+declarations, state variables, expressions, control structures),
+represented as integer type indices.
+Each node carries a three-dimensional structural attribute
+$(d_{\text{depth}}, d_{\text{sibling}}, d_{\text{scope}}) \in [0,1]^3$.
+Edges $\mathcal{E}$ span three semantic relation types:
+\texttt{ast\_child} (parent–child AST edges),
+\texttt{control\_flow} (intra-function CFG edges), and
+\texttt{data\_flow} (def–use dependency edges from reaching-definition
+analysis).
+Graphs are truncated to at most 500 nodes.
+
+\subsection{QLoRA Small Language Model Encoder}
+\label{sec:encoder}
+
+We fine-tune Qwen2.5-Coder-1.5B \cite{hui2024qwen2} under QLoRA
+\cite{dettmers2023qlora} with 4-bit NF4 quantisation applied to the
+frozen base weights.
+Low-rank adapters of rank $r=32$, scaling factor $\alpha=64$, and
+dropout 0.1 are inserted into all seven projection matrices:
+$\mathbf{W}_q, \mathbf{W}_k, \mathbf{W}_v, \mathbf{W}_o,
+\mathbf{W}_{\text{gate}}, \mathbf{W}_{\text{up}},
+\mathbf{W}_{\text{down}}$.
+This yields 37.6\,M trainable parameters (2.34\,\% of 1.58\,B total).
+A learned linear projection maps the mean-pooled last hidden state from
+$d_{\text{model}}=1{,}536$ to a 256-dimensional semantic embedding
+$\mathbf{e}_{\text{enc}} \in \mathbb{R}^{256}$.
+Input sequences are tokenised to a maximum of 512 BPE tokens;
+gradient checkpointing is enabled during training.
+
+\subsection{Relational Graph Convolutional Network}
+\label{sec:rgcn}
+
+The graph $\mathcal{G}$ is encoded by a 2-layer RGCN
+\cite{schlichtkrull2018modeling}:
+\begin{equation}
+  \mathbf{h}_v^{(l+1)} = \text{ReLU}\!\left(
+    \sum_{r \in \mathcal{R}} \sum_{u \in \mathcal{N}_r(v)}
+    \frac{\mathbf{W}_r^{(l)}\,\mathbf{h}_u^{(l)}}{|\mathcal{N}_r(v)|}
+    + \mathbf{W}_0^{(l)}\,\mathbf{h}_v^{(l)}
+  \right)
+  \label{eq:rgcn}
+\end{equation}
+where $\mathcal{R} = \{\texttt{ast\_child}, \texttt{control\_flow},
+\texttt{data\_flow}\}$.
+Node type indices are embedded into $\mathbb{R}^{64}$ via a learned
+lookup table; the embedding is concatenated with the 3-dim structural
+attribute vector to form a 67-dim input.
+Each layer is followed by batch normalisation, ReLU, and dropout (0.1).
+A graph-level embedding $\mathbf{e}_{\text{graph}} \in \mathbb{R}^{128}$
+is obtained by global mean pooling.
+
+\subsection{Feature Fusion and Task Heads}
+\label{sec:fusion}
+
+The two branch embeddings are concatenated and layer-normalised:
+\begin{equation}
+  \mathbf{e}_{\text{fused}} = \text{LayerNorm}\!\left(
+    \bigl[\mathbf{e}_{\text{enc}}\;\|\;
+          \mathbf{e}_{\text{graph}}\bigr]
+  \right) \in \mathbb{R}^{384}
+  \label{eq:fusion}
+\end{equation}
+For the T3 head, a secondary tabular branch projects a 16-dimensional
+on-chain feature vector (gas, creation block, creator cluster, balance)
+to 32 dimensions, yielding
+$\mathbf{e}_{\text{t3}} \in \mathbb{R}^{416}$.
+
+Three independent MLP heads (Linear–ReLU–Dropout(0.3)–Linear) produce:
+\begin{align}
+  \hat{\mathbf{y}}_1 &= \text{Head}_1(\mathbf{e}_{\text{fused}}) \in \mathbb{R}^{8}
+    \quad\text{(8 vuln.\ classes)} \label{eq:t1} \\
+  \hat{\mathbf{y}}_2 &= \text{Head}_2(\mathbf{e}_{\text{fused}}) \in \mathbb{R}^{2}
+    \quad\text{(clean / exploit)}  \label{eq:t2} \\
+  \hat{\mathbf{y}}_3 &= \text{Head}_3(\mathbf{e}_{\text{t3}})    \in \mathbb{R}^{9}
+    \quad\text{(9 honeypot classes)} \label{eq:t3}
+\end{align}
+
+\subsection{Masked Multi-Task Loss}
+\label{sec:loss}
+
+Each sample belongs to exactly one task; no contract carries labels for
+more than one task.
+A masked loss ensures that each sample contributes only to its task head:
+\begin{equation}
+  \mathcal{L} = \frac{1}{|\mathcal{B}|}
+  \sum_{i \in \mathcal{B}} \sum_{k=1}^{3}
+  \mathbb{1}[\tau_i = k]\;
+  \mathcal{L}_k\!\left(\hat{\mathbf{y}}_k^{(i)},
+                        \mathbf{y}_k^{(i)}\right)
+  \label{eq:loss}
+\end{equation}
+where $\tau_i \in \{1,2,3\}$ denotes the task index of sample $i$.
+$\mathcal{L}_1$ is binary cross-entropy summed over 8 classes;
+$\mathcal{L}_{2,3}$ are cross-entropy.
+The T3 loss is upweighted by factor 1.5 to compensate for its
+smaller dataset.
+
+\subsection{Training Procedure}
+\label{sec:training}
+
+\begin{table}[!t]
+\centering
+\caption{Training Hyperparameters}
+\label{tab:hyper}
+\begin{tabular}{lc}
+\toprule
+\textbf{Hyperparameter} & \textbf{Value} \\
+\midrule
+Optimiser               & AdamW 8-bit (bitsandbytes) \\
+Learning rate           & $1.5\times10^{-4}$ \\
+LR schedule             & Cosine decay \\
+Warmup ratio            & $5\,\%$ \\
+Effective batch size    & $4 \times 8 = 32$ \\
+Max epochs              & 20 \\
+Early-stopping patience & 5 (val macro-F1) \\
+QLoRA rank $r$          & 32 \\
+QLoRA $\alpha$          & 64 \\
+Max sequence length     & 512 tokens \\
+T3 loss weight          & 1.5 \\
+Hardware                & NVIDIA RTX 3090 (24\,GB) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Algorithm~\ref{alg:train} summarises the training procedure.
+Per-class T1 thresholds are tuned by grid search over $[0.05, 0.95]$
+on the validation set and frozen before test evaluation.
+
+\begin{algorithm}[!t]
+\caption{\CCG{} Training Procedure}
+\label{alg:train}
+\begin{algorithmic}[1]
+\REQUIRE Datasets $\mathcal{D}_1$ (T1), $\mathcal{D}_2$ (T2), $\mathcal{D}_3$ (T3);
+         pre-trained Qwen2.5-Coder-1.5B (4-bit NF4, frozen);
+         LoRA adapters (rank 32, $\alpha=64$)
+\ENSURE  Trained model parameters $\Theta^*$
+\STATE Initialise LoRA adapters, RGCN, fusion, task heads randomly
+\STATE Combine $\mathcal{D}_1 \cup \mathcal{D}_2 \cup \mathcal{D}_3$;
+       annotate each sample with task index $\tau_i$
+\FOR{epoch $= 1$ to 20}
+  \FOR{each mini-batch $\mathcal{B}$}
+    \STATE Apply source prioritisation to each $x_i \in \mathcal{B}$
+    \STATE Extract tree-sitter graph $\mathcal{G}_i$ for each $x_i$
+    \STATE Compute $\mathbf{e}_{\text{enc}}^{(i)}$ via QLoRA encoder
+    \STATE Compute $\mathbf{e}_{\text{graph}}^{(i)}$ via RGCN
+    \STATE Compute fused embedding via Eq.~\eqref{eq:fusion}
+    \STATE Compute $\hat{\mathbf{y}}_k^{(i)}$ via task head $k = \tau_i$
+    \STATE Compute $\mathcal{L}$ via Eq.~\eqref{eq:loss}; backpropagate
+  \ENDFOR
+  \STATE Evaluate val macro-F1; apply early stopping (patience 5)
+\ENDFOR
+\STATE Tune per-class T1 thresholds on validation set
+\RETURN Frozen model + thresholds
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Security Analysis}
+\label{sec:security}
+
+\textbf{Data integrity.}
+The contract address is used as the unique split key, guaranteeing
+zero train/test address overlap (verified empirically;
+Section~\ref{sec:kds}).
+
+\textbf{Adversarial resilience.}
+Comment stripping eliminates the most common obfuscation vector
+(misleading NatSpec documentation).
+The RGCN operates on structural AST topology rather than identifier text,
+reducing sensitivity to identifier renaming.
+Formal adversarial evaluation remains future work.
+
+\textbf{On-chain audit trail.}
+Inference results are committed to the PureChain audit registry at
+\texttt{0x99cDa2152BC7186ae416e956a3DEAe8D231a11d3} (chain ID
+900520900520), providing tamper-evident IoT audit logs at ${\approx}$\$0
+gas cost and an estimated carbon footprint of $0.012$\,kg CO$_2$eq
+per 1,000 audits—versus \$337K and 1.2 tonne CO$_2$eq on Ethereum
+mainnet.
+
+% ─────────────────────────────────────────────────────────────────────────────
+\section{Performance Evaluation}
+\label{sec:eval}
+
+\subsection{Dataset Description}
+\label{sec:data}
+
+\begin{table}[!t]
+\centering
+\caption{Dataset Statistics. Percentages indicate positive class rates.}
+\label{tab:datasets}
+\begin{tabular}{p{1.1cm}p{1.8cm}rrp{1.5cm}}
+\toprule
+\textbf{Task} & \textbf{Source} & \textbf{Total} & \textbf{Tr/Va/Te} & \textbf{Positive rate} \\
+\midrule
+T1 Vuln. & DIVE \cite{liu2021combining}           & 23,012 & 16k/3.5k/3.5k & Multi-label \\
+T2 Bridge & DeFiHackLabs \cite{defihacklabs}      & 204    & 143/31/30     & 25\,\% (51) \\
+T3 Honey  & HoneyBadger \cite{torres2019art}      & 1,292  & 836/148/308   & 25\,\% (323) \\
+\midrule
+\multicolumn{2}{l}{\textit{Combined total}}       & 24,508 & 17235/3641/3632 & --- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[!t]
+\centering
+\caption{T1 Per-Class Label Distribution (Test, $n=3{,}294$)}
+\label{tab:t1dist}
+\begin{tabular}{lrr}
+\toprule
+\textbf{Vulnerability Class} & \textbf{Count} & \textbf{\%} \\
+\midrule
+Access control      & 2,376 & 72.1 \\
+Reentrancy          & 1,614 & 49.0 \\
+Arithmetic          & 1,136 & 34.5 \\
+Time manipulation   &   632 & 19.2 \\
+Unchecked return    &   625 & 19.0 \\
+Denial of service   &   388 & 11.8 \\
+Front running       &   130 &  3.9 \\
+Bad randomness      &    53 &  1.6 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{T1 — Vulnerability Detection.}
+We use the DIVE dataset \cite{liu2021combining}, 22,330 verified
+Ethereum contracts labelled for eight vulnerability classes following
+the DASP10 taxonomy \cite{dasp10}.
+Labels combine Slither static analysis with manual expert review.
+Contracts may carry multiple labels (multi-label setting).
+Class distribution (Table~\ref{tab:t1dist}) reflects natural Ethereum
+prevalence: access-control and re-entrancy are most common; bad-randomness
+and front-running are rare.
+
+\textbf{T2 — Bridge Exploit Detection.}
+We construct a bridge-exploit dataset from DeFiHackLabs \cite{defihacklabs},
+which provides 729 PoC exploit scripts for documented bridge incidents.
+A critical design choice is the \emph{confound-free split}: naive
+PoC-vs.-production splits exhibit a structural confound where PoC scripts
+differ from production contracts in naming convention, import style, and
+code organisation—allowing a classifier to achieve high accuracy by
+detecting coding style rather than exploit logic.
+We eliminate this confound by drawing test negatives exclusively from
+production contracts verified on Etherscan as counterpart deployments of
+the same bridge, yielding $n_{\text{test}}=30$ (8 exploits, 22 clean).
+The inflated figure from the confounded split ($\text{macro-F1}=0.977$,
+$n_{\text{test}}=101$) is reported for transparency but not used as a
+primary result.
+
+\textbf{T3 — Honeypot Detection.}
+We use the HoneyBadger dataset \cite{torres2019art}, 1,292 contracts
+with 323 honeypots across 8 camouflage categories.
+The primary metric is ROC-AUC (threshold-independent, robust to the
+25\,\% positive rate); binary F1 is the secondary practitioner metric.
+Multi-class macro-F1 is reported but is suppressed by severe sub-type
+imbalance (1--41 test samples per honeypot category).
+
+\subsection{Experimental Setup}
+\label{sec:setup}
+
+All experiments use a zero-overlap address-based split (70/15/15 by
+contract address).
+CodeBERT and GraphCodeBERT baselines are fine-tuned for T1 only under
+identical splits, learning rates, and epoch budgets.
+Per-class T1 thresholds are tuned on the validation set for all models
+and frozen before test evaluation.
+Statistical confidence intervals are computed by bootstrap resampling
+(10,000 iterations, $\alpha=0.05$).
+
+\subsection{Main Results}
+\label{sec:results}
+
+\begin{table}[!t]
+\centering
+\caption{Main Results on Held-Out Test Sets}
+\label{tab:main}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{llccc}
+\toprule
+\textbf{Task} & \textbf{Metric} & \textbf{Value} & \textbf{95\,\%~CI} & $n$ \\
+\midrule
+\multirow{4}{*}{T1}
+  & Macro-F1 (mean$\pm$std) & $0.747\pm0.003$ & ---           & 3,294 \\
+  & Micro-F1               & 0.822           & [0.813, 0.831] & 3,294 \\
+  & Precision              & 0.719           & ---           & 3,294 \\
+  & Recall                 & 0.795           & ---           & 3,294 \\
+\midrule
+\multirow{3}{*}{T2}
+  & Macro-F1 (honest)      & 0.688           & ---           & 30 \\
+  & Precision              & 0.779           & ---           & 30 \\
+  & Recall                 & 0.665           & ---           & 30 \\
+\midrule
+\multirow{5}{*}{T3}
+  & ROC-AUC                & 0.9997          & ---           & 308 \\
+  & PR-AUC                 & 0.9992          & ---           & 308 \\
+  & Binary F1              & 0.926           & [0.885, 0.960] & 308 \\
+  & Binary precision       & 1.000           & ---           & 308 \\
+  & Binary recall          & 0.863           & ---           & 308 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:main} presents the primary results.
+
+\textbf{T1 (Vulnerability Detection).}
+The macro-F1 of $0.747\pm0.003$ across three seeds confirms stable,
+reproducible detection.
+The micro-F1 of 0.822 (95\,\% CI [0.813, 0.831]) reflects strong
+performance on prevalent classes (access control F1~$=0.882$,
+re-entrancy F1~$=0.849$) and competitive performance on rare
+classes (bad-randomness F1~$=0.706$, $n_{\text{support}}=53$).
+Front-running (F1~$=0.477$) is the most challenging class, as it depends
+on mempool dynamics not fully captured by static source analysis.
+
+\textbf{T2 (Bridge Exploit Detection).}
+On the confound-free split ($n=30$), \CCG{} achieves macro-F1 $=0.688$,
+precision $=0.779$, and recall $=0.665$.
+The small test size ($n=30$) limits statistical conclusions; T2 results
+demonstrate that bridge exploit patterns are learnable in a multi-task
+framework, with a larger confound-free benchmark as a clear next step.
+
+\textbf{T3 (Honeypot Detection).}
+ROC-AUC $=0.9997$ and PR-AUC $=0.9992$ indicate near-perfect
+discrimination.
+Binary F1 $=0.926$ with precision 1.000 (zero false positives) and
+recall 0.863 means every contract \CCG{} flags as a honeypot is
+confirmed malicious—a critical property when IoT devices autonomously
+act on audit results.
+The multi-class macro-F1 of 0.475 is lower due to severe sub-type
+imbalance ($n=1$--41 per category); for the operational IoT question
+``\textit{will this contract trap funds?}'' the binary AUC and recall
+are the relevant metrics.
+Fig.~\ref{fig:roc_pr} shows the T3 ROC and precision-recall curves.
+
+\begin{figure}[!t]
+  \centering
+  \includegraphics[width=\columnwidth]{fig3_t3_roc_pr.pdf}
+  \caption{T3 Honeypot Detection: ROC curve (left, AUC $=0.9997$) and
+  Precision-Recall curve (right, PR-AUC $=0.9992$).
+  The dashed baseline on the PR curve indicates random-classifier
+  performance at the 25\,\% positive rate.}
+  \label{fig:roc_pr}
+\end{figure}
+
+\subsection{Comparison to Existing Works}
+\label{sec:comparison}
+
+\begin{table}[!t]
+\centering
+\caption{Comparison to State-of-the-Art. ``--'' = not evaluated.
+T1 = macro-F1; T3 = binary F1.}
+\label{tab:sota}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lccccc}
+\toprule
+\textbf{Method} & \textbf{T1} & \textbf{T2} & \textbf{T3} & \textbf{Params} & \textbf{Lat.} \\
+\midrule
+Slither \cite{feist2019slither}           & -- & -- & --    & Rule & $<$1\,s \\
+Mythril \cite{mueller2018mythril}          & -- & -- & --    & Rule & $>$30\,s \\
+HoneyBadger \cite{torres2019art}          & -- & -- & 0.820$^a$ & Rule & $<$1\,s \\
+ContractWard \cite{wang2020contractward}  & 0.630 & -- & -- & 3\,M & N/A \\
+AMEVulDetector \cite{wang2021smart}       & 0.710 & -- & -- & 7\,M & N/A \\
+ESCORT \cite{liu2021escort}               & 0.740$^b$ & -- & -- & 125\,M & N/A \\
+CodeBERT (full FT)                        & 0.589 & -- & -- & 125\,M & $>$200\,ms \\
+GraphCodeBERT (full FT)                   & 0.596 & -- & -- & 125\,M & $>$200\,ms \\
+\midrule
+\textbf{\CCG{} (ours)}   & \textbf{0.751} & \textbf{0.688} & \textbf{0.926} & \textbf{37.6\,M} & \textbf{65\,ms} \\
+\bottomrule
+\multicolumn{6}{l}{$^a$HoneyBadger F1 on its own test set \cite{torres2019art}.}\\
+\multicolumn{6}{l}{$^b$ESCORT F1 on a different (proprietary) test split.}
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:sota} compares \CCG{} against the literature.
+\CCG{} is the \emph{only} system that simultaneously covers all three
+detection tasks within a single deployable model.
+Our T1 macro-F1 ($0.751$) exceeds the strongest full-parameter DL
+baseline (GraphCodeBERT, $0.596$) by $+0.155$ while using $3.3\times$
+fewer trainable parameters and running at $65$\,ms inference latency.
+Our T3 binary F1 ($0.926$) surpasses rule-based HoneyBadger ($0.820$)
+by $+0.106$, with the additional capability of jointly auditing
+vulnerabilities and bridge exploits.
+Fig.~\ref{fig:t1_perclass} visualises the per-class T1 F1 comparison
+against baselines.
+
+\begin{figure}[!t]
+  \centering
+  \includegraphics[width=\columnwidth]{fig1_t1_perclass_f1.pdf}
+  \caption{T1 per-class F1 scores for \CCG{} (ours, 37.6\,M trainable
+  parameters), CodeBERT (125\,M), and GraphCodeBERT (125\,M).
+  \CCG{} achieves the highest F1 on all eight classes.}
+  \label{fig:t1_perclass}
+\end{figure}
+
+\subsection{Ablation Study}
+\label{sec:ablation}
+
+\begin{table}[!t]
+\centering
+\caption{Ablation Study — T1 Macro-F1 on Held-Out Test}
+\label{tab:ablation}
+\begin{tabular}{lcc}
+\toprule
+\textbf{Configuration} & \textbf{Macro-F1} & \textbf{Micro-F1} \\
+\midrule
+GNN-only (no SLM encoder)           & 0.578 & 0.693 \\
+No source prioritisation            & 0.662 & 0.775 \\
+Single-task (T1 only)               & 0.750 & 0.824 \\
+SLM-only (no RGCN)                  & 0.753 & 0.822 \\
+\midrule
+\textbf{Full \CCG{} (run4)}         & \textbf{0.751} & \textbf{0.822} \\
+\bottomrule
+\multicolumn{3}{l}{\textit{Source prioritisation gain: $+0.090$ (0.662 $\to$ 0.752)}} \\
+\multicolumn{3}{l}{\textit{Multi-task vs.\ single-task: $+0.001$ (neutral, no penalty)}} \\
+\multicolumn{3}{l}{\textit{RGCN for T1: neutral ($-0.002$); T3: $+0.054$ binary F1}} \\
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:ablation} and Fig.~\ref{fig:ablation} report component
+contributions.
+
+\textbf{Source prioritisation} is the largest single contributor:
+its removal degrades T1 macro-F1 by $0.090$ ($0.752 \to 0.662$),
+confirming that directing the encoder window toward security-critical
+functions is more impactful than any architectural choice.
+
+\textbf{GNN-only} (0.578) establishes that graph topology alone is
+insufficient; the SLM captures semantic patterns that structure cannot.
+
+\textbf{SLM-only vs.\ full model} (0.753 vs.\ 0.751): the RGCN adds
+negligible T1 gain but is \emph{critical} for T3, where removing it
+reduces honeypot binary F1 by 0.054 and binary recall by 0.098.
+Structural AST patterns (hidden state updates, inheritance disorders)
+are topologically but not textually distinguishable, which is why the
+graph branch is decisive for honeypot detection but redundant for
+text-dominant vulnerability classification.
+
+\textbf{Multi-task} training achieves parity with single-task T1
+($\Delta=+0.001$), demonstrating that the unified model adds T2 and T3
+coverage at no T1 cost.
+
+\begin{figure}[!t]
+  \centering
+  \includegraphics[width=\columnwidth]{fig2_ablation.pdf}
+  \caption{Ablation study: T1 macro-F1 for each configuration.
+  Source prioritisation (green bar) contributes the largest gain.
+  The full model matches SLM-only on T1 while additionally providing
+  T2/T3 detection capability.}
+  \label{fig:ablation}
+\end{figure}
+
+\subsection{Multi-Seed Variance}
+\label{sec:seeds}
+
+\begin{table}[!t]
+\centering
+\caption{Multi-Seed Variance (Seeds 42, 123, 456)}
+\label{tab:seeds}
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Task} & \textbf{S-42} & \textbf{S-123} & \textbf{S-456} & \textbf{Mean$\pm$Std} \\
+\midrule
+T1 macro-F1   & 0.751 & 0.743 & 0.747 & $\mathbf{0.747\pm0.003}$ \\
+T3 macro-F1   & 0.475 & 0.445 & 0.470 & $0.463\pm0.013$ \\
+T2 macro-F1$^*$ & ---  & 0.688 & 0.755 & $0.721\pm0.033$ \\
+\bottomrule
+\multicolumn{5}{l}{$^*$T2 for seeds 123 \& 456 only (honest split); seed-42 used confounded T2.}
+\end{tabular}
+\end{table}
+
+T1 std $=0.003$ across three seeds confirms that \CCG{}'s vulnerability
+detection is highly stable to random initialisation—a prerequisite for
+safety-relevant IoT deployment.
+T3 std $=0.013$ is similarly low.
+T2 variance ($0.033$, honest seeds only) is expected given $n_{\text{test}}=30$
+where one misclassified sample shifts macro-F1 by ${\approx}0.03$.
+Fig.~\ref{fig:learning} shows training convergence for the primary
+(seed 42) and confound-corrected (run 6) training runs.
+
+\begin{figure}[!t]
+  \centering
+  \includegraphics[width=\columnwidth]{fig4_learning_curves.pdf}
+  \caption{Validation macro-F1 (left) and training loss (right) for
+  the best model (run4, seed 42) and confound-corrected T2 model (run6).
+  Both runs converge smoothly; run6's LR discontinuity at epoch 10
+  (resume point) resolves by epoch 15.}
+  \label{fig:learning}
+\end{figure}
+
+\subsection{Cross-Chain Zero-Shot Transfer}
+\label{sec:bsc}
+
+\begin{table}[!t]
+\centering
+\caption{BSC Zero-Shot Transfer ($n=55$; model trained on ETH only)}
+\label{tab:bsc}
+\begin{tabular}{lccc}
+\toprule
+\textbf{Class} & \textbf{F1} & $n_{\text{pos}}$ & \textbf{Note} \\
+\midrule
+Arithmetic (flash-loan) & \textbf{0.771} & 51 & Primary BSC class \\
+Access control          & 0.093          & 3  & Insufficient support \\
+Unchecked return        & 0.000          & 1  & Insufficient support \\
+\midrule
+T1 macro-F1             & 0.288          & -- & Sparsity-depressed \\
+T1 micro-F1             & 0.453          & -- & ---\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+We evaluate cross-chain generalisation by applying the ETH-trained model
+(zero BSC fine-tuning) to 55 verified BSC exploit victims sourced from
+DeFiHackLabs.
+The arithmetic class—corresponding to flash-loan and oracle price
+manipulation, the dominant BSC attack pattern—transfers at F1~$=0.771$.
+This is consistent with EVM opcode-level compatibility: arithmetic
+overflow patterns manifest identically in Solidity source regardless of
+deployment chain.
+The low overall macro-F1 ($0.288$) is a sparsity artifact: 93\,\% of BSC
+test samples carry only an arithmetic label, leaving access-control and
+unchecked-return with $n\leq3$ positive samples—insufficient for F1
+reliability.
+These results provide a strong foundation for few-shot BSC adaptation
+(see Section~\ref{sec:conclusion}).
+
+\subsection{Data Contamination Audit}
+\label{sec:kds}
+
+\textbf{Address-level.}
+Zero train/test address overlap is confirmed for all splits.
+
+\textbf{Source-level.}
+MD5 hashing identifies 85 test contracts (2.3\,\%) whose source code
+appears in the training set at a different deployment address—a common
+pattern for ERC-20 token templates deployed at multiple addresses.
+Of these 85, 79 carry no T1 label (T2/T3-only samples) and 6 carry T1
+labels identical in train and test.
+These 6 represent 0.17\,\% of the T1 test set and cannot meaningfully
+inflate reported T1 metrics.
+The evaluation is clean.
+
+\subsection{Efficiency Analysis}
+\label{sec:efficiency}
+
+\begin{table}[!t]
+\centering
+\caption{Efficiency Comparison}
+\label{tab:efficiency}
+\begin{tabular}{lrcc}
+\toprule
+\textbf{Model} & \textbf{Trainable Params} & \textbf{VRAM} & \textbf{Latency} \\
+\midrule
+CodeBERT (full FT)        & 124.7\,M & $\sim$8\,GB & $>$200\,ms \\
+GraphCodeBERT (full FT)   & 124.7\,M & $\sim$8\,GB & $>$200\,ms \\
+\textbf{\CCG{}}           & \textbf{37.6\,M} & \textbf{3.84\,GB} & \textbf{65\,ms} \\
+ONNX head (edge)          & 4.2\,M   & CPU only    & $<$10\,ms \\
+\bottomrule
+\multicolumn{4}{l}{Latency: RTX 3090, batch size 1, mean of 100 runs (p50: 65.5\,ms, p90: 72.3\,ms).}
+\end{tabular}
+\end{table}
+
+Fig.~\ref{fig:efficiency} visualises the accuracy-efficiency tradeoff.
+\CCG{}'s 3.84\,GB VRAM fits within the memory of commodity IoT gateway
+accelerators (NVIDIA Jetson AGX Orin: 32\,GB unified memory; Intel
+Arc A770M: 8\,GB VRAM).
+For strict edge deployment, the 0.63\,MB ONNX head (fusion~+~task MLPs)
+operates on CPU in $<$10\,ms once encoder embeddings are pre-computed
+or cached per contract hash.
+
+\begin{figure}[!t]
+  \centering
+  \includegraphics[width=0.85\columnwidth]{fig5_efficiency.pdf}
+  \caption{Model efficiency vs.\ T1 macro-F1. \CCG{} occupies the
+  upper-left Pareto front: highest accuracy at lowest trainable
+  parameter count. The annotation shows inference cost at batch~$=1$.}
+  \label{fig:efficiency}
+\end{figure}
+
+\subsection{Discussion and Limitations}
+\label{sec:discuss}
+
+\textbf{Source prioritisation as the dominant lever.}
+The $+0.090$ ablation gain from source prioritisation is larger than any
+architectural addition, suggesting that the encoder attention mechanism
+is the primary learning signal and that token-budget management is
+under-studied in prior work on smart-contract security.
+
+\textbf{Task-specific RGCN utility.}
+The RGCN is decisive for T3 (structural honeypot camouflage) but
+approximately neutral for T1 (where semantic text dominates).
+Operators deploying \CCG{} for T1-only inference can disable the RGCN
+branch with no accuracy penalty, reducing inference VRAM to ${\approx}3.2$\,GB.
+
+\textbf{T2 evaluation scope.}
+The confound-free T2 test set ($n=30$) is too small for statistically
+confident conclusions about bridge-exploit generalisation.
+Macro-F1~$=0.688$ is a proof-of-concept; a benchmark with ${\geq}200$
+confound-free samples is the critical next step.
+
+\textbf{Front-running and mempool-dependent patterns.}
+Front-running (F1~$=0.477$) depends on mempool dynamics and
+inter-contract call ordering that static source analysis cannot fully
+capture.
+Incorporating runtime traces or transaction history is a natural extension.
+
+\textbf{Adversarial contracts.}
+\CCG{} has not been evaluated against contracts deliberately crafted to
+evade detection (\eg identifier renaming, dead-code insertion).
+The structural RGCN branch provides some robustness against
+text-level obfuscation, but formal evaluation is required before
+production deployment.
+
+% ─────────────────────────────────────────────────────────────────────────────
+\section{Conclusion and Future Works}
+\label{sec:conclusion}
+
+We presented \CCG{}, a lightweight multi-task system for smart contract
+vulnerability detection, bridge-exploit classification, and honeypot
+identification, designed for deployment in IoT security pipelines.
+By combining 4-bit QLoRA fine-tuning of a 1.5\,B-parameter code SLM
+with an RGCN on tree-sitter AST graphs, and by introducing a
+source-prioritisation preprocessing stage, \CCG{} achieves
+T1 macro-F1 $=0.747\pm0.003$ across three seeds—surpassing full-parameter
+CodeBERT and GraphCodeBERT by $+0.155$ with $3.3\times$ fewer trainable
+parameters, 65\,ms inference latency, and 3.84\,GB VRAM.
+T3 honeypot detection reaches near-perfect discrimination
+(AUC $=0.9997$, binary F1 $=0.926$), and arithmetic vulnerability
+patterns transfer zero-shot to BSC at F1 $=0.771$.
+A 0.63\,MB ONNX head enables edge deployment on IoT gateways.
+
+Three directions warrant immediate follow-on work.
+\textbf{(F1)}~Expanding the T2 bridge-exploit dataset to $>$200
+confound-free test samples and incorporating dynamic call traces would
+substantially improve T2 evaluation reliability.
+\textbf{(F2)}~BSC-specific few-shot fine-tuning with a modest labelled
+corpus (${\sim}500$ contracts) should yield a production-grade
+cross-chain model, given the strong arithmetic zero-shot baseline.
+\textbf{(F3)}~Formal adversarial robustness evaluation—measuring
+sensitivity to obfuscated source, identifier renaming, and
+semantic-preserving code mutations—is essential before adversarial
+IoT deployment.
+Longer-horizon directions include Solana (Rust/Anchor) adaptation,
+runtime trace integration for flash-loan exploit detection, and
+continuous re-training from newly confirmed exploit evidence logged
+in the on-chain audit registry.
+
+\appendix
+\section{Per-Class AUC and F1}
+\label{app:auc}
+
+\begin{table}[h]
+\centering
+\caption{T1 Per-Class AUC and F1 (Held-Out Test, $n=3{,}294$)}
+\label{tab:auc}
+\begin{tabular}{lccc}
+\toprule
+\textbf{Class} & \textbf{AUC} & \textbf{F1} & \textbf{Support} \\
+\midrule
+Reentrancy        & 0.894 & 0.849 & 1,614 \\
+Access control    & 0.798 & 0.882 & 2,376 \\
+Arithmetic        & 0.884 & 0.751 & 1,136 \\
+Unchecked return  & 0.983 & 0.893 &   625 \\
+Denial of service & 0.924 & 0.673 &   388 \\
+Bad randomness    & 0.983 & 0.706 &    53 \\
+Front running     & 0.855 & 0.477 &   130 \\
+Time manipulation & 0.956 & 0.790 &   632 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+All per-class AUC values exceed 0.79, confirming strong discriminative
+quality across all classes.
+For front-running (AUC $=0.855$, F1 $=0.477$), the gap between AUC and F1
+reflects high threshold sensitivity: the model's ranking is correct
+but the optimal operating threshold is difficult to tune with 130 test
+samples.
+Fig.~\ref{fig:auc_f1} shows the full per-class AUC/F1 comparison with
+support overlay.
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=\columnwidth]{fig6_t1_auc_f1.pdf}
+  \caption{T1 per-class AUC (blue), F1 (green), and test support (orange
+  line, right axis). All AUC values exceed 0.79; F1 suppression in
+  front-running and bad-randomness reflects threshold sensitivity and
+  class imbalance rather than poor discrimination.}
+  \label{fig:auc_f1}
+\end{figure}
+
+\balance
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}

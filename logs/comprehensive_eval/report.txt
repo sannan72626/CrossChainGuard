@@ -1,0 +1,54 @@
+================================================================
+COMPREHENSIVE EVALUATION REPORT
+================================================================
+Trainable params: 37,581,875 (2.38% of 1.58B model)
+Inference latency: mean=65.4ms  p90=72.3ms
+Peak VRAM (inference): 3.84GB
+
+────────────────────────────────────────────────────────────────
+T1 VULNERABILITY (multi-label, n=3294)
+────────────────────────────────────────────────────────────────
+  macro-F1=0.7517  micro-F1=0.8225  [95% CI micro: 0.813-0.831]
+  val macro-F1=0.7730  ->  test macro-F1=0.7517  (gap +0.0213)
+  Per-class:  name                P      R      F1     support   AUC
+     reentrancy           0.774  0.941  0.849    1614    0.894
+     access_control       0.803  0.960  0.875    2376    0.798
+     arithmetic           0.664  0.862  0.750    1136    0.884
+     unchecked_return     0.867  0.920  0.893     625    0.983
+     denial_of_service    0.667  0.680  0.673     388    0.924
+     bad_randomness       0.636  0.792  0.706      53    0.983
+     front_running        0.470  0.485  0.477     130    0.855
+     time_manipulation    0.706  0.897  0.790     632    0.956
+
+────────────────────────────────────────────────────────────────
+T2 BRIDGE (n=101)
+────────────────────────────────────────────────────────────────
+  macro-F1=0.9772
+  Confusion [rows=true clean/exploit, cols=pred]:
+     clean:   TN=  88  FP=   0
+     exploit: FN=   1  TP=  12
+  NOTE: positives=DeFiHackLabs PoC scripts, negatives=production bridge
+        contracts. High F1 partly reflects structural (PoC vs production)
+        separation, not purely vuln-vs-safe. See limitations.
+
+────────────────────────────────────────────────────────────────
+T3 HONEYPOT (n=308)
+────────────────────────────────────────────────────────────────
+  BINARY detection (honeypot vs not):
+     F1=0.9263 [95% CI 0.885-0.960]  P=1.0000  R=0.8627
+     ROC-AUC=0.9996  PR-AUC=0.9992
+     Confusion: TN=206 FP=0 FN=14 TP=88
+  8-way typing macro-F1=0.3840 (rare types have <10 test samples)
+  Per-type test support:
+     non_honeypot              : n=206
+     balance_disorder          : n=16
+     hidden_state_update       : n=41
+     hidden_transfer           : n=11
+     inheritance_disorder      : n=6
+     straw_man_contract        : n=9
+     type_deduction_overflow   : n=4
+     uninitialised_struct      : n=15
+
+================================================================
+  OVERALL (T1 micro, T2 macro, T3 binary): 0.9087
+================================================================

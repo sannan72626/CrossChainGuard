@@ -1,0 +1,57 @@
+{
+  "protocol": "held-out test, zero-overlap split, val-tuned per-class T1 thresholds",
+  "configurations": {
+    "no_prioritization_run2": {
+      "T1_macro": 0.662,
+      "T1_micro": 0.775,
+      "T3_binary": 0.926
+    },
+    "prioritization_run3": {
+      "T1_macro": 0.752,
+      "T1_micro": 0.822,
+      "T3_binary": 0.926,
+      "graphs": "regex"
+    },
+    "slm_only": {
+      "T1_macro": 0.7526,
+      "T1_micro": 0.8215
+    },
+    "gnn_only": {
+      "T1_macro": 0.5776,
+      "T1_micro": 0.6933,
+      "T2_macro": 0.756,
+      "T3_multiclass": 0.197
+    },
+    "single_task_t1only": {
+      "T1_macro": 0.75,
+      "T1_micro": 0.8238
+    },
+    "full_richgraphs_run4_BEST": {
+      "T1_macro": 0.751,
+      "T1_micro": 0.8225,
+      "T2_macro": 0.9772,
+      "T3_binary": 0.98,
+      "T3_auc": 0.9997
+    }
+  },
+  "component_contributions": {
+    "source_prioritization": "+0.090 T1 macro (0.662->0.752) \u2014 biggest lever",
+    "slm_encoder": "dominant: SLM-only 0.753 ~= full; GNN-only only 0.578",
+    "rgcn_graph_branch": "T1 redundant (~0); T3 DECISIVE (+0.054 binary F1, +0.098 recall)",
+    "multi_task": "+0.001 T1 (NEUTRAL) \u2014 unified model at no cost, no synergy (disjoint datasets)"
+  },
+  "baselines_same_split": {
+    "CodeBERT_fullFT": {
+      "T1_macro": 0.589,
+      "params_M": 125
+    },
+    "GraphCodeBERT_fullFT": {
+      "T1_macro": 0.596,
+      "params_M": 125
+    },
+    "ours": {
+      "T1_macro": 0.751,
+      "params_M": 38
+    }
+  }
+}

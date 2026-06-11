@@ -1,0 +1,35 @@
+{
+  "deploy_gas": {
+    "purechain": 1269830,
+    "sepolia": 1270186
+  },
+  "store_gas": 227476,
+  "corpus": 24690,
+  "purechain": {
+    "registry": "0x99cDa2152BC7186ae416e956a3DEAe8D231a11d3",
+    "gas_price": 0,
+    "usd_per_write": 0.0,
+    "co2_g_per_write": 0.0005,
+    "latency": "<1s",
+    "balance_required": 0
+  },
+  "ethereum": {
+    "sepolia_registry": "0xed7e83e1e1b8201c208bbb051bf113bf915ecdd0",
+    "usd_per_write": {
+      "live_0.13": 0.08871564000000001,
+      "typical_20": 13.648560000000002,
+      "busy_50": 34.1214,
+      "peak_100": 68.2428
+    },
+    "co2_g_per_write": 6.0,
+    "latency": "~minutes",
+    "balance_required": "funded"
+  },
+  "eth_usd": 3000.0,
+  "gwei_scenarios": {
+    "live_0.13": 0.13,
+    "typical_20": 20.0,
+    "busy_50": 50.0,
+    "peak_100": 100.0
+  }
+}

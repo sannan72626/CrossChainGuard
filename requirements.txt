@@ -1,0 +1,41 @@
+# Core ML
+torch>=2.2.0
+torchvision
+accelerate>=0.29.0
+transformers>=4.40.0
+peft>=0.10.0
+bitsandbytes>=0.43.0
+datasets>=2.18.0
+tokenizers>=0.19.0
+
+# Graph neural networks
+torch-geometric>=2.5.0
+torch-scatter
+torch-sparse
+
+# Static analysis
+slither-analyzer>=0.10.0
+
+# RAG
+rank_bm25>=0.2.2
+sentence-transformers>=2.7.0
+
+# Data / utils
+scikit-learn>=1.4.0
+networkx>=3.2
+numpy>=1.26.0
+pandas>=2.2.0
+tqdm>=4.66.0
+pyyaml>=6.0
+jsonlines>=4.0.0
+
+# Blockchain / registry
+web3>=6.15.0
+ipfshttpclient>=0.8.0a2
+
+# Evaluation
+seqeval>=1.2.2
+
+# Dev / testing
+pytest>=8.0.0
+pytest-cov>=5.0.0
